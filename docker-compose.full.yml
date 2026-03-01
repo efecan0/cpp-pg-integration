@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres-server-full
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-myuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mypass}
+      POSTGRES_DB: ${POSTGRES_DB:-mydb}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data_full:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-myuser} -d ${POSTGRES_DB:-mydb}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  cpp_runner:
+    image: ubuntu:24.04
+    container_name: cpp-runner
+    working_dir: /work
+    volumes:
+      - ./:/work
+    environment:
+      PG_CONNINFO: host=postgres port=5432 dbname=${POSTGRES_DB:-mydb} user=${POSTGRES_USER:-myuser} password=${POSTGRES_PASSWORD:-mypass}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      bash -lc "
+      apt-get update &&
+      DEBIAN_FRONTEND=noninteractive apt-get install -y cmake g++ libpq-dev &&
+      cmake -S . -B build-docker -DLIBPQ_CPP_BUILD_EXAMPLES=ON -DLIBPQ_CPP_BUILD_TESTS=ON &&
+      cmake --build build-docker -j &&
+      ctest --test-dir build-docker --output-on-failure &&
+      ./build-docker/example_basic
+      "
+
+volumes:
+  postgres_data_full:
